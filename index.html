@@ -74,7 +74,7 @@
     <script type="text/babel">
         const { useMemo, useState, useEffect, useRef, memo } = React;
 
-        const VERSION = "v6.5.0 (Dual-Path Bypass Engine)";
+        const VERSION = "v6.6.0 (Live Filtering Engine)";
 
         // 로컬 스토리지 캐시 키 상수를 선언
         const CACHE_KEYS = {
@@ -266,7 +266,7 @@
             } catch { return null; }
         };
 
-        // [중요 수정을 반영] 실시간 정보가 아닌 상태에서는 가격 생성 대신 모조리 빈 껍데기 반환
+        // 실시간 정보가 아닐 때는 가격 정보를 생성하지 않고 온전히 빈 배열 반환
         const generateMockHistoryState = () => {
             return [];
         };
@@ -295,7 +295,7 @@
                 const history = liveMap[stock.name];
                 
                 let name = stock.name;
-                let rate = null; // 실시간이 아닐 시 철저하게 null 셋팅
+                let rate = null; 
                 let price = null;
                 let volRate = null;
                 let isLive = false;
@@ -628,7 +628,7 @@
         });
 
         // =========================================================================
-        // 개별 행 컴포넌트 선언 및 정의 (실시간 정보 부재 시 '-' 보증)
+        // 개별 행 컴포넌트 선언 및 정의
         // =========================================================================
         const StockRow = memo(({ stock, tc, getScoreStyle, onSelect }) => {
             const isZero = !stock.isLive || stock.price === null || stock.price === 0;
@@ -643,7 +643,7 @@
                                 <div className="flex items-center gap-2 flex-wrap">
                                     <span className="text-[14px] font-black text-stone-800 truncate group-hover:underline">{stock.name}</span>
                                     <span className="text-[13px] font-extrabold text-stone-500">{!isZero ? `${stock.price.toLocaleString()}원` : '—'}</span>
-                                    <span className={`text-[11px] font-black px-1.5 py-0.5 rounded transition-colors ${isZero ? 'text-stone-400 bg-stone-100 border border-stone-200' : stock.rate >= 0 ? 'text-rose-600 bg-rose-50 border border-rose-100' : 'text-sky-600 bg-sky-50 border border-sky-100'}`}>
+                                    <span className={`text-[11px] font-black px-1.5 py-0.5 rounded transition-colors ${isZero ? 'text-slate-400 bg-slate-100 border border-stone-200' : stock.rate >= 0 ? 'text-rose-600 bg-rose-50 border border-rose-100' : 'text-sky-600 bg-sky-50 border border-sky-100'}`}>
                                         {isZero ? '—' : (stock.rate >= 0 ? '+' : '') + stock.rate + '%'}
                                     </span>
                                 </div>
@@ -873,9 +873,10 @@
                     {/* 종목 테이블 */}
                     <div className="bg-white rounded-2xl border border-stone-200 shadow-sm overflow-hidden">
                         {stocks.length === 0 ? (
-                            <div className="p-20 text-center flex flex-col items-center justify-center gap-4">
+                            <div className="p-20 text-center flex flex-col items-center justify-center gap-4 bg-white rounded-2xl border border-stone-200">
                                 <div className={`w-8 h-8 rounded-full border-4 border-stone-100 border-t-current animate-spin ${tc.spin}`} />
-                                <p className="text-xs font-black text-stone-400 uppercase tracking-widest animate-pulse">종목 데이터 동기화 대기 중...</p>
+                                <p className="text-xs font-black text-stone-400 uppercase tracking-widest animate-pulse">실시간 분석 데이터 수집 대기 중...</p>
+                                <p className="text-[11px] text-stone-400">데이터가 수집되면 실시간 모멘텀 스코어로 정렬된 리스트가 이곳에 실시간 노출됩니다.</p>
                             </div>
                         ) : (
                             <>
@@ -906,7 +907,7 @@
                                             <div key={stock.id} onClick={() => onSelect(stock)} className="p-4 active:scale-[0.98] cursor-pointer hover:bg-stone-50/50 transition-all">
                                                 <div className="flex items-center justify-between">
                                                     <div className="flex items-center gap-3 overflow-hidden flex-1">
-                                                        <div className="flex flex-col items-center justify-center bg-stone-50 rounded-xl w-10 h-10 border border-stone-200/60">
+                                                        <div className="flex flex-col items-center justify-center bg-slate-50 rounded-xl w-10 h-10 border border-stone-200/60">
                                                             <span className={`text-lg font-black italic ${tc.textHL}`}>{stock.currentRank}</span>
                                                         </div>
                                                         <div className="truncate">
@@ -1235,13 +1236,17 @@
                 setTimeout(() => setNotification(null), 3500);
             };
 
-            // [고도화 팩터 연동] 투자 성향과 KOSPI/KOSDAQ 동적 융합 스코어 맵핑
+            // =========================================================================
+            // [오류 해결] 실시간 API로부터 수집이 완벽하게 끝난 LIVE 종목만 엄격 필터링 가공
+            // =========================================================================
             const stocks = useMemo(() => {
                 const list = marketType === '코스피' ? kospiData : kosdaqData;
                 
-                const styleAdjusted = list.map(stock => {
+                // 1단계: 실시간 수집 성공 상태가 참(true)인 유효 패킷만 선제 필터링
+                const liveOnlyList = list.filter(stock => stock.isLive && stock.price !== null && stock.price !== 0);
+
+                const styleAdjusted = liveOnlyList.map(stock => {
                     let adjustedScore = stock.score;
-                    if (!stock.isLive || stock.price === 0 || stock.price === null) return { ...stock, displayScore: null };
 
                     if (investStyle === 'aggressive') {
                         const volBonus = Math.min(6, Math.floor(stock.volRate / 40));
@@ -1265,11 +1270,8 @@
                     return { ...stock, displayScore: adjustedScore };
                 });
 
-                const sorted = [...styleAdjusted].sort((a, b) => {
-                    if (a.displayScore === null) return 1;
-                    if (b.displayScore === null) return -1;
-                    return b.displayScore - a.displayScore;
-                });
+                // 2단계: 종합 추천 점수 고득점 순 정렬 후 실시간 랭킹 순위 수립
+                const sorted = [...styleAdjusted].sort((a, b) => b.displayScore - a.displayScore);
                 return sorted.map((stock, i) => ({ ...stock, currentRank: i + 1, score: stock.displayScore }));
             }, [marketType, kospiData, kosdaqData, investStyle, marketSliderVal]);
 
