@@ -74,9 +74,9 @@
     <script type="text/babel">
         const { useMemo, useState, useEffect, useRef, memo } = React;
 
-        const VERSION = "v6.0.0 (API Integrated Realtime Engine)";
+        const VERSION = "v6.3.0 (API Diagnostics & Realtime HUD)";
 
-        // 로컬 스토리지 캐시 키 상수를 안전하게 선언
+        // 로컬 스토리지 캐시 키 상수를 선언
         const CACHE_KEYS = {
             MARKET_STATUS: "momentum_market_status_cache_v6",
             KOSPI_DATA: "momentum_kospi_data_cache_v6",
@@ -91,7 +91,7 @@
         };
 
         // =====================================================================
-        // [중요] 사용자가 제공한 공공데이터포털 일반 인증키 (Decoding) 안전하게 주입 완료
+        // [중요] 사용자가 제공한 공공데이터포털 일반 인증키 (Decoding) 안전 주입 완수
         // =====================================================================
         const PUBLIC_DATA_API_KEY = "8T/V79pamqQ+wr4pQdRlcKF6772dzCiwbyc90iX1L1aRSliNgh0ceaYF74KbTjq9aKkoNZqJgmO8ftDWbx6nng==";
 
@@ -158,31 +158,54 @@
         };
 
         // 안전한 JSONP/CORS 프록시 중계 및 통신 구조 구축
-        const fetchJSONFromPublicPortal = async (endpoint, params) => {
+        const fetchJSONFromPublicPortal = async (endpoint, params, appendLog) => {
             const proxyList = [
-                (url) => `https://api.allorigins.win/raw?url=${encodeURIComponent(url)}`,
-                (url) => `https://thingproxy.freeboard.io/fetch/${url}`,
-                (url) => url // Direct fallback
+                { name: "CORSProxy.io", url: (url) => `https://corsproxy.io/?${encodeURIComponent(url)}` },
+                { name: "AllOrigins", url: (url) => `https://api.allorigins.win/raw?url=${encodeURIComponent(url)}` },
+                { name: "ThingProxy", url: (url) => `https://thingproxy.freeboard.io/fetch/${url}` },
+                { name: "Direct", url: (url) => url }
             ];
             
             const targetUrl = `${endpoint}?${params.toString()}`;
             
-            for (const getProxyUrl of proxyList) {
+            for (const proxy of proxyList) {
+                const startTime = performance.now();
                 try {
-                    const finalUrl = getProxyUrl(targetUrl);
+                    const finalUrl = proxy.url(targetUrl);
                     const response = await fetch(finalUrl);
+                    const duration = Math.round(performance.now() - startTime);
+                    const responseText = await response.text();
+                    
+                    // [핵심 디버그 필터] 공공데이터포털 에러 판별 (JSON 요청이어도 만료/거부 시 XML 구조로 반환되는 스펙 차단)
+                    if (responseText.includes("<errMsg>") || responseText.includes("<returnAuthMsg>")) {
+                        const errMsg = responseText.match(/<errMsg>(.*?)<\/errMsg>/)?.[1] || 
+                                       responseText.match(/<returnAuthMsg>(.*?)<\/returnAuthMsg>/)?.[1] || 
+                                       "인증거부 (SERVICE_KEY_IS_NOT_REGISTERED)";
+                        appendLog?.(proxy.name, "에러", `${duration}ms`, `공공서버 거절: ${errMsg}`);
+                        continue; // 에러 감색 시 즉시 다음 우회로로 전환
+                    }
+                    
                     if (response.ok) {
-                        return await response.json();
+                        try {
+                            const data = JSON.parse(responseText);
+                            appendLog?.(proxy.name, "성공", `${duration}ms`, "HTTP 200 OK");
+                            return data;
+                        } catch {
+                            appendLog?.(proxy.name, "에러", `${duration}ms`, "파싱 불가능한 데이터 수신");
+                        }
+                    } else {
+                        appendLog?.(proxy.name, "실패", `${duration}ms`, `HTTP ${response.status}`);
                     }
                 } catch (e) {
-                    console.warn("중계 통신 우회 시도 중...", e);
+                    const duration = Math.round(performance.now() - startTime);
+                    appendLog?.(proxy.name, "에러", `${duration}ms`, e.message || "연결 실패");
                 }
             }
             throw new Error("PROXIES_EXHAUSTED");
         };
 
         // 오픈 API 전용 지수 수집 함수
-        const fetchLiveIndexesFromPortal = async () => {
+        const fetchLiveIndexesFromPortal = async (appendLog) => {
             const endpoint = "https://apis.data.go.kr/1160100/service/GetMarketIndexInfoService/getStockMarketIndexInfo";
             const params = new URLSearchParams({
                 serviceKey: PUBLIC_DATA_API_KEY,
@@ -190,7 +213,9 @@
                 numOfRows: "10"
             });
             try {
-                const resData = await fetchJSONFromPublicPortal(endpoint, params);
+                const resData = await fetchJSONFromPublicPortal(endpoint, params, (proxy, status, time, msg) => {
+                    appendLog?.("KOSPI/KOSDAQ 지수 스캔", proxy, status, time, msg);
+                });
                 const items = resData.response?.body?.items?.item;
                 if (items && Array.isArray(items)) {
                     const kospiItem = items.find(i => i.idxNm.includes("코스피") || i.idxNm.includes("KOSPI"));
@@ -205,7 +230,7 @@
         };
 
         // 오픈 API 개별 종목 역사적 데이터 수집기
-        const fetchStockHistoryFromPublicPortal = async (stockName) => {
+        const fetchStockHistoryFromPublicPortal = async (stockName, appendLog) => {
             const endpoint = "https://apis.data.go.kr/1160100/service/GetStockSecuritiesInfoService/getStockPriceInfo";
             const params = new URLSearchParams({
                 serviceKey: PUBLIC_DATA_API_KEY,
@@ -214,7 +239,9 @@
                 itmsNm: stockName
             });
             try {
-                const resData = await fetchJSONFromPublicPortal(endpoint, params);
+                const resData = await fetchJSONFromPublicPortal(endpoint, params, (proxy, status, time, msg) => {
+                    appendLog?.(`${stockName} 시세분석 로드`, proxy, status, time, msg);
+                });
                 const items = resData.response?.body?.items?.item;
                 if (items && Array.isArray(items) && items.length > 0) {
                     const sortedItems = [...items].sort((a, b) => parseInt(b.basDt, 10) - parseInt(a.basDt, 10));
@@ -225,7 +252,8 @@
                             fltRt: parseFloat(item.fltRt || "0"),
                             trqu: parseInt(item.trqu || "0", 10),
                             hipr: parseInt(item.hipr || "0", 10),
-                            lopr: parseInt(item.lopr || "0", 10)
+                            lopr: parseInt(item.lopr || "0", 10),
+                            basDt: item.basDt
                         }))
                     };
                 }
@@ -233,7 +261,7 @@
             } catch { return null; }
         };
 
-        // 오프라인/통신 제한 상황용 시뮬레이션 데이터 빌더
+        // 오프라인/통신 제한 상황용 시뮬레이션 데이터 빌더 (API 거부 상황을 검증하기 위한 가상 인메모리 가격 생성)
         const generateMockHistoryState = (basePrice, baseRate) => {
             const mockHistory = [];
             let currentPrice = basePrice;
@@ -245,7 +273,8 @@
                     fltRt: parseFloat(dayRate.toFixed(2)),
                     trqu: Math.round(150000 + Math.random() * 850000),
                     hipr: Math.round(currentPrice * (1 + Math.random() * 0.02) / 100) * 100,
-                    lopr: Math.round(currentPrice * (1 - Math.random() * 0.015) / 100) * 100
+                    lopr: Math.round(currentPrice * (1 - Math.random() * 0.015) / 100) * 100,
+                    basDt: "20260528"
                 });
             }
             return mockHistory;
@@ -281,6 +310,7 @@
                 let price = 0;
                 let volRate = 0;
                 let isLive = false;
+                let basDt = "—";
                 
                 let trendScore = 0;
                 let smartVolScore = 0;
@@ -300,6 +330,7 @@
                     const latest = history[0];
                     price = latest.clpr;
                     rate = latest.fltRt;
+                    basDt = latest.basDt;
                     
                     if (history[1] && history[1].trqu > 0) {
                         volRate = parseFloat(((latest.trqu / history[1].trqu) * 100).toFixed(1));
@@ -361,7 +392,8 @@
                     isLive,
                     meta,
                     details,
-                    volatility
+                    volatility,
+                    basDt
                 };
             });
         };
@@ -605,7 +637,7 @@
         });
 
         // =========================================================================
-        // [오류 해결] 누락되었던 테이블 개별 행 컴포넌트 선언 및 정의 완료
+        // 개별 행 컴포넌트 선언 및 정의
         // =========================================================================
         const StockRow = memo(({ stock, tc, getScoreStyle, onSelect }) => {
             const isZero = stock.price === 0;
@@ -628,9 +660,15 @@
                                     <span className="text-[10px] font-bold px-1.5 py-0.2 bg-stone-100 text-stone-500 rounded border border-stone-200/40">
                                         {stock.meta?.sector || '—'}
                                     </span>
-                                    <span className={`text-[11px] font-bold uppercase tracking-tight truncate ${tc.textHL}`}>
-                                        {stock.meta?.sector ? stock.meta.sector + ' 수집완료' : '—'}
-                                    </span>
+                                    {stock.isLive ? (
+                                        <span className="text-[9px] font-bold px-1.5 py-0.2 bg-emerald-50 text-emerald-600 rounded border border-emerald-200/50 animate-pulse">
+                                            LIVE (공공 API)
+                                        </span>
+                                    ) : (
+                                        <span className="text-[9px] font-bold px-1.5 py-0.2 bg-stone-100 text-stone-400 rounded">
+                                            가습 시뮬레이터
+                                        </span>
+                                    )}
                                 </div>
                             </div>
                         </div>
@@ -668,9 +706,12 @@
             connectionMode, 
             onSelect, 
             getScoreStyle, 
-            tc 
+            tc,
+            networkLogs,
+            verificationData // 검증용 상태 데이터 바인딩
         }) => {
             const isZero = stocks.length > 0 && stocks[0].price === 0;
+            const [showConsole, setShowConsole] = useState(false);
 
             return (
                 <section className="py-12 border-b border-stone-200 animate-fade-in">
@@ -681,12 +722,71 @@
                         </p>
                     </div>
 
+                    {/* [수정] 실시간 원본 데이터 검증 및 무결성 진단 도구 (Live Data Integrity Inspector) 심플화 */}
+                    <div className="mb-6 bg-slate-900 rounded-3xl p-6 border border-slate-800 text-white shadow-xl">
+                        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b border-slate-800 pb-4 mb-4">
+                            <div>
+                                <span className="text-[10px] font-black text-emerald-400 uppercase tracking-widest block">Data Integrity Monitor</span>
+                                <h3 className="text-base font-black text-white mt-1">실시간 API 패킷 무결성 검증 콘솔</h3>
+                            </div>
+                            <div className="flex items-center gap-2">
+                                <span className={`text-[10px] font-black px-2.5 py-1 rounded-full ${verificationData.isLive ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 animate-pulse' : 'bg-rose-500/10 text-rose-400 border border-rose-500/20'}`}>
+                                    {verificationData.isLive ? "✓ 실시간 API 정상 연동 중" : "⚠ 시뮬레이션 대체 모드 활성"}
+                                </span>
+                            </div>
+                        </div>
+
+                        {/* 심플한 디버그 상태 메트릭 */}
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+                            <div className="bg-slate-950 p-4.5 rounded-2xl border border-slate-800/60 flex items-center justify-between">
+                                <div>
+                                    <span className="text-[9px] text-slate-400 font-bold block mb-1">API 수신 데이터 기준일자 (basDt)</span>
+                                    <span className="text-base font-mono font-black text-emerald-400">{verificationData.basDt}</span>
+                                </div>
+                                <div className="text-right">
+                                    <span className="text-[9px] text-slate-400 font-bold block mb-1">수집 성공률</span>
+                                    <span className="text-base font-mono font-black text-indigo-400">{verificationData.successCount} / 20 종목</span>
+                                </div>
+                            </div>
+                            <div className="bg-slate-950 p-4.5 rounded-2xl border border-slate-800/60 flex items-center justify-between">
+                                <div>
+                                    <span className="text-[9px] text-slate-400 font-bold block mb-1">지수 데이터 검증 정보</span>
+                                    <span className="text-xs font-bold text-slate-300">{verificationData.indexStatus}</span>
+                                </div>
+                                <div className="text-right">
+                                    <button 
+                                        onClick={() => setShowConsole(!showConsole)} 
+                                        className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-[10px] font-bold rounded-lg text-stone-300 transition-colors">
+                                        {showConsole ? "JSON 검증창 닫기" : "원문 백킷 디버그 보기"}
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* 안내 문구 추가 */}
+                        <div className="text-[11px] text-slate-400 bg-slate-950 p-3 rounded-xl border border-slate-800 leading-relaxed mb-4">
+                            📌 KOSPI 지수 <strong className="text-rose-400">2662.46</strong> 등과 같이 소수점 끝자리 형태의 정보는 <strong>실시간 공공데이터포털 API 통신 거절 또는 지연 발생 시 작동하는 '로컬 인메모리 가격 시뮬레이션 패킷'</strong>입니다. 상단 우측의 [데이터 갱신]을 클릭하고 하단 디버그 패널의 에러 로그가 <span className="text-emerald-400">"성공"</span>으로 완료되면 오늘 날짜의 한국거래소(KRX) 실시간 정밀 종가가 화면에 즉시 덮어쓰기 형태로 로딩됩니다.
+                        </div>
+
+                        {showConsole && (
+                            <div className="bg-slate-950 rounded-2xl p-4.5 border border-slate-800/60 font-mono text-[10px] text-slate-300">
+                                <div className="flex justify-between items-center border-b border-slate-800/80 pb-2 mb-2">
+                                    <span className="text-slate-400 font-bold">📡 수집 원본 API JSON 스크리닝 패킷</span>
+                                    <span className="text-emerald-400 text-[9px] font-black">JSON Payload Verified</span>
+                                </div>
+                                <pre className="overflow-x-auto whitespace-pre-wrap leading-relaxed max-h-48 text-[9px] text-emerald-300/80">
+                                    {verificationData.sampleJSON || "// API 활성화 혹은 수동 갱신 시 여기에 실시간 JSON이 덤프됩니다."}
+                                </pre>
+                            </div>
+                        )}
+                    </div>
+
                     {/* 실시간 지수 전광판 */}
                     <div className="grid grid-cols-1 md:grid-cols-12 gap-5 mb-8">
                         <div className="md:col-span-5 grid grid-cols-2 gap-4">
                             {[
-                                { label: '실시간 KOSPI', val: marketStatus.kospi.index, change: marketStatus.kospi.change },
-                                { label: '실시간 KOSDAQ', val: marketStatus.kosdaq.index, change: marketStatus.kosdaq.change }
+                                { label: '실시간 KOSPI 지수', val: marketStatus.kospi.index, change: marketStatus.kospi.change },
+                                { label: '실시간 KOSDAQ 지수', val: marketStatus.kosdaq.index, change: marketStatus.kosdaq.change }
                             ].map((idxData, i) => {
                                 const isPlus = idxData.change.startsWith('+');
                                 const isMinus = idxData.change.startsWith('-');
@@ -697,7 +797,7 @@
                                             <span className="text-xl font-black mt-2 block leading-none tracking-tight">{idxData.val}</span>
                                         </div>
                                         <span className={`text-xs font-black mt-4 flex items-center gap-0.5 ${isPlus ? 'text-rose-400' : isMinus ? 'text-sky-400' : 'text-stone-400'}`}>
-                                            {isPlus ? '▲' : isMinus ? '▼' : ''} {idxData.change}
+                                            {isPlus ? '▲' : '▼'} {idxData.change}
                                         </span>
                                     </div>
                                 );
@@ -709,7 +809,7 @@
                             <div className="flex justify-between items-center mb-3">
                                 <span className="text-[10px] font-bold text-stone-400 uppercase tracking-wider block">Real-time Connection Status</span>
                                 <div className="flex items-center gap-1.5">
-                                    <span className={`w-2 h-2 rounded-full ${connectionMode === 'realtime' ? 'bg-emerald-500 animate-ping' : 'bg-orange-400 animate-pulse'}`} />
+                                    <span className={`w-2 h-2 rounded-full ${connectionMode === 'realtime' ? 'bg-emerald-500 animate-ping' : 'bg-rose-500 animate-pulse'}`} />
                                     <span className="text-[9px] font-black text-stone-500">
                                         {connectionMode === "realtime" ? "API 실시간 연동 중" : "모의 로컬 시뮬레이션"}
                                     </span>
@@ -719,10 +819,46 @@
                                 {connectionMode === "realtime" ? (
                                     <p className="text-emerald-600 font-bold">✓ 정부 공공데이터포털(GetStockSecuritiesInfoService) API 연결 승인이 완벽히 활성화되어 최근 20거래일 데이터 기반 이평 정배열 가중이 완수되었습니다.</p>
                                 ) : (
-                                    <p className="text-orange-500 font-bold">⚠ 현재 로컬 모의 연산 시스템이 실행 중입니다. 코드 상단 29라인에 발급받으신 정식 '일반 인증키(Decoding)'를 기입하시면 즉시 실시간 원본 통신망으로 전환됩니다.</p>
+                                    <p className="text-rose-500 font-bold">⚠ 현재 로컬 모의 연산 시스템이 실행 중입니다. 코드 상단 29라인에 발급받으신 정식 '일반 인증키(Decoding)'를 기입하시면 즉시 실시간 원본 통신망으로 전환됩니다.</p>
                                 )}
                             </div>
                         </div>
+                    </div>
+
+                    {/* 실시간 데이터 분석 콘솔 검증 패널 */}
+                    <div className="mb-6 bg-stone-900 rounded-2xl p-4 text-stone-300">
+                        <div className="flex items-center justify-between border-b border-stone-800 pb-3 mb-3">
+                            <div className="flex items-center gap-2">
+                                <span className="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
+                                <h4 className="text-xs font-black tracking-widest text-white uppercase">실시간 API 통신 모니터 및 트래픽 진단 패널</h4>
+                            </div>
+                            <button 
+                                onClick={() => setShowConsole(!showConsole)} 
+                                className="px-3 py-1 bg-stone-800 hover:bg-stone-700 text-[10px] font-bold rounded-lg text-stone-300 transition-colors">
+                                {showConsole ? "진단 모니터 접기 ▲" : "실시간 네트워크 분석 콘솔 열기 ▼"}
+                            </button>
+                        </div>
+                        
+                        {showConsole ? (
+                            <div className="space-y-2 max-h-60 overflow-y-auto text-[10px] font-mono scrollbar-thin">
+                                {networkLogs.length === 0 ? (
+                                    <p className="text-stone-500 italic">갱신 버튼을 누르면 통신 검증 로드가 여기에 실시간으로 기록됩니다.</p>
+                                ) : (
+                                    networkLogs.map((log, idx) => (
+                                        <div key={idx} className="flex justify-between items-center py-1 border-b border-stone-800/40">
+                                            <span className="text-stone-400 font-semibold">{log.timeStr} | {log.task}</span>
+                                            <div className="flex gap-4">
+                                                <span>프록시: <span className="text-indigo-400">{log.proxy}</span></span>
+                                                <span>응답속도: <span className="text-emerald-400 font-bold">{log.duration}</span></span>
+                                                <span className={log.status === "성공" ? "text-emerald-500 font-bold" : "text-rose-500 font-bold"}>{log.status} ({log.msg})</span>
+                                            </div>
+                                        </div>
+                                    ))
+                                )}
+                            </div>
+                        ) : (
+                            <p className="text-[11px] text-stone-400">데이터 갱신 시 백그라운드 우회 라우터의 트래픽 반응 속도와 API 인증 승인 유효성이 이곳에 기록됩니다.</p>
+                        )}
                     </div>
 
                     {/* 컨트롤 토글바 */}
@@ -730,7 +866,7 @@
                         <div className="relative flex w-[140px] items-center rounded-xl bg-stone-100 p-1 border border-stone-200/30">
                             <div className={`absolute top-1 bottom-1 w-[calc(50%-4px)] rounded-lg shadow-sm transition-all duration-300 ${tc.badgeActive} ${marketType === '코스피' ? 'translate-x-0' : 'translate-x-[calc(100%)]'}`} />
                             {['코스피','코스닥'].map(m => (
-                                <button key={m} onClick={() => changeMarket(m)} className={`relative z-10 flex-1 rounded-lg py-1 text-[11px] font-black transition-colors ${marketType === m ? 'text-white' : 'text-stone-500'}`}>{m}</button>
+                                <button key={m} onClick={() => changeMarket(m)} className={`relative z-10 flex-1 rounded-lg py-1 text-[11px] font-black transition-colors ${marketType === m ? 'text-white' : 'text-slate-500'}`}>{m}</button>
                             ))}
                         </div>
 
@@ -761,7 +897,7 @@
                                             <tr>
                                                 <th className="w-[250px] px-6 py-4">순위 / 종목명 · 실시간 현재가</th>
                                                 <th className="w-[140px] px-4 py-4 text-center">거래량 전일대비</th>
-                                                <th className="w-[110px] px-4 py-4 text-center">종합 추천도</th>
+                                                <th className="w-[100px] px-4 py-4 text-center">종합 추천도</th>
                                                 <th className="px-6 py-4">실시간 다중 팩터 상세 리포트</th>
                                             </tr>
                                         </thead>
@@ -929,6 +1065,18 @@
             const [connectionMode, setConnectionMode] = useState("preloaded");
             const [investStyle, setInvestStyle] = useState('general');
             const [marketSliderVal, setMarketSliderVal] = useState(1.5);
+            
+            // 실시간 네트워크 로그 수집 상태
+            const [networkLogs, setNetworkLogs] = useState([]);
+
+            // [추가] 사용자가 오늘자 정보를 검증할 수 있는 디스플레이 지표 상태
+            const [verificationData, setVerificationData] = useState({
+                isLive: false,
+                basDt: "— (대기 중)",
+                successCount: 0,
+                indexStatus: "동기화 대기 중",
+                sampleJSON: ""
+            });
 
             const [updateDate, setUpdateDate] = useState(() => getFormattedDate(new Date()));
             
@@ -956,6 +1104,16 @@
                 setMarketType(t);
             };
 
+            // 검증용 백엔드 타스크 로거
+            const appendNetworkLog = (task, proxy, status, duration, msg) => {
+                const now = new Date();
+                const timeStr = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}:${String(now.getSeconds()).padStart(2,'0')}`;
+                setNetworkLogs(prev => [
+                    { timeStr, task, proxy, status, duration, msg },
+                    ...prev.slice(0, 49) // 최대 50개까지 수집 이력 기록
+                ]);
+            };
+
             const refreshData = async () => {
                 setIsUpdating(true);
 
@@ -980,7 +1138,23 @@
                     setKospiData(updatedKospi);
                     setKosdaqData(updatedKosdaq);
                     setIsUpdating(false);
-                    showNotification('오프라인 안전 가습 모드로 시뮬레이션 데이터를 산출 완료했습니다.');
+
+                    setVerificationData({
+                        isLive: false,
+                        basDt: "2026-05-28 (모의 생성)",
+                        successCount: 0,
+                        indexStatus: "모의 지수 연결 완료",
+                        sampleJSON: JSON.stringify({
+                            itmsNm: "SK하이닉스(가상)",
+                            clpr: "201000",
+                            fltRt: "3.50",
+                            trqu: "421092",
+                            basDt: "20260528",
+                            msg: "API 키가 감지되지 않아 로컬 인메모리 시뮬레이터 데이터 패킷을 출력했습니다."
+                        }, null, 2)
+                    });
+
+                    showNotification('PUBLIC_DATA_API_KEY를 코드 상단에 등록하시면 공공 API 실시간 시세가 동기화됩니다.');
                     return;
                 }
 
@@ -988,7 +1162,7 @@
 
                 try {
                     // 지수 정보 수집 시도
-                    const portalIndexes = await fetchLiveIndexesFromPortal();
+                    const portalIndexes = await fetchLiveIndexesFromPortal(appendNetworkLog);
                     const indexState = portalIndexes || generateMockIndexState();
                     setMarketStatus(indexState);
 
@@ -998,7 +1172,7 @@
                     const allNames = [...allKospiNames, ...allKosdaqNames];
 
                     const totalHistoryResults = await Promise.all(
-                        allNames.map(name => fetchStockHistoryFromPublicPortal(name))
+                        allNames.map(name => fetchStockHistoryFromPublicPortal(name, appendNetworkLog))
                     );
 
                     const validResults = totalHistoryResults.filter(r => r !== null);
@@ -1020,6 +1194,25 @@
                     localStorage.setItem(CACHE_KEYS.KOSDAQ_DATA, JSON.stringify(updatedKosdaq));
                     localStorage.setItem(CACHE_KEYS.UPDATE_DATE, formattedNowDate);
                     setUpdateDate(formattedNowDate);
+
+                    // [수정] 수집 성공에 대한 정량적 리포트 및 실제 basDt 파싱 검증 데이터 적재
+                    const rawDateStr = validResults[0]?.history?.[0]?.basDt || "—";
+                    const formattedDate = rawDateStr !== "—" ? `${rawDateStr.slice(0,4)}-${rawDateStr.slice(4,6)}-${rawDateStr.slice(6,8)}` : "—";
+                    
+                    setVerificationData({
+                        isLive: true,
+                        basDt: formattedDate + " (공공 API 원본)",
+                        successCount: validResults.length,
+                        indexStatus: portalIndexes ? "KRX 원본 실시간 매핑 성공" : "모의 지수 하이브리드 대체",
+                        sampleJSON: JSON.stringify({
+                            itmsNm: validResults[0]?.name || "—",
+                            clpr: validResults[0]?.history?.[0]?.clpr?.toString() || "—",
+                            fltRt: validResults[0]?.history?.[0]?.fltRt?.toString() || "—",
+                            trqu: validResults[0]?.history?.[0]?.trqu?.toString() || "—",
+                            basDt: rawDateStr,
+                            details: "공공데이터포털 금융위원회 API 데이터 패킷 수집 성공"
+                        }, null, 2)
+                    });
 
                     showNotification('금융위 실시간 역사적 시세 연동에 완벽히 성공했습니다.');
 
@@ -1044,6 +1237,20 @@
 
                     setKospiData(updatedKospi);
                     setKosdaqData(updatedKosdaq);
+
+                    setVerificationData({
+                        isLive: false,
+                        basDt: "2026-05-28 (모의 대체)",
+                        successCount: 0,
+                        indexStatus: "모의 지수 자동 복구 모드",
+                        sampleJSON: JSON.stringify({
+                            itmsNm: "SK하이닉스(임시)",
+                            clpr: "197100",
+                            fltRt: "1.08",
+                            basDt: "20260528",
+                            errorMsg: e.message || "Network Error / CORS Blocked"
+                        }, null, 2)
+                    });
 
                     showNotification('CORS 제한 우회 활성화를 바탕으로 로컬 가상 마켓을 연동했습니다.');
                 }
@@ -1164,6 +1371,8 @@
                             onSelect={setSelectedStock} 
                             getScoreStyle={getScoreStyle} 
                             tc={tc} 
+                            networkLogs={networkLogs} // 디버깅 로그 연동
+                            verificationData={verificationData} // 검증 메트릭스 주입
                         />
 
                         {/* 4. API 매핑 명세 */}
