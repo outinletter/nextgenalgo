@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>종목 추천 시스템 고도화 리포트</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body {
+            background-color: #fafaf9;
+            color: #1c1917;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            overflow-x: hidden;
+        }
+        .chart-container {
+            position: relative;
+            width: 100%;
+            max-width: 800px;
+            margin-left: auto;
+            margin-right: auto;
+            height: 40vh;
+            max-height: 400px;
+        }
+        @media (max-width: 640px) {
+            .chart-container {
+                height: 300px;
+            }
+        }
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.85);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(231, 229, 228, 0.8);
+        }
+        .tab-btn.active {
+            background-color: #1c1917;
+            color: #ffffff;
+        }
+        .interactive-hover:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1);
+        }
+    </style>
+    <!-- Chosen Palette: Warm Neutrals (Stone/Zinc) with Emerald, Rose, and Indigo accents for financial data representation -->
+    <!-- Application Structure Plan: A linear interactive narrative divided into "Current Limitations", "5 Core Improvements (Interactive Demos)", and "Data Mapping". This structure guides the user from understanding the problem to actively testing the solutions (e.g., toggling investment styles, simulating market trends), making abstract algorithmic concepts tangible. -->
+    <!-- Visualization & Content Choices: 1. Multi-factor: Radar Chart (Chart.js) to show balanced scoring. 2. Trend Filter: Line Chart (Chart.js) to demonstrate MA5/MA20 crossovers. 3. Smart Volume: Bar Chart (Chart.js) with dynamic coloring based on price direction. 4. Personalization: Interactive DOM list sorting based on JS state. 5. Beta Protection: Slider + DOM update. Library: Chart.js for all charts. NO SVG/Mermaid used. -->
+    <!-- CONFIRMATION: NO SVG graphics used. NO Mermaid JS used. -->
+</head>
+<body>
+    <nav class="fixed top-0 w-full z-50 glass-panel shadow-sm">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+            <div class="font-black text-xl tracking-tighter text-stone-800">NextGen 📈 Algo</div>
+            <div class="text-sm font-semibold text-stone-500 hidden sm:block">투자 추천 시스템 고도화 로드맵</div>
+        </div>
+    </nav>
+
+    <header class="pt-32 pb-16 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto text-center">
+        <h1 class="text-4xl sm:text-5xl font-black text-stone-900 mb-6 leading-tight">정적 스코어링을 넘어,<br><span class="text-indigo-600">다중 팩터 동적 추천 시스템</span>으로</h1>
+        <p class="text-lg text-stone-600 max-w-2xl mx-auto font-medium leading-relaxed">
+            기존의 고정된 기초 체력 점수와 단순 등락률 기반의 알고리즘이 가진 한계를 분석하고, 실제 공공데이터 API를 활용하여 시장 상황에 유연하게 대응하는 5대 모멘텀 추천 고도화 방안을 인터랙티브하게 제시합니다.
+        </p>
+    </header>
+
+    <section class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+        <div class="mb-8">
+            <h2 class="text-2xl font-black text-stone-900 border-l-4 border-rose-500 pl-3">1. 현재 추천 알고리즘의 한계점</h2>
+            <p class="mt-2 text-stone-600 font-medium">단순화된 기존 모델이 실제 투자 환경에서 겪는 3가지 치명적 왜곡 현상을 진단합니다.</p>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <div class="bg-white rounded-2xl p-6 shadow-sm border border-stone-200 interactive-hover transition-all duration-300 cursor-pointer" onclick="document.getElementById('limit1').classList.toggle('hidden')">
+                <div class="text-3xl mb-3">🧱</div>
+                <h3 class="text-lg font-bold text-stone-800 mb-2">정적 하드코딩의 한계</h3>
+                <p class="text-sm text-stone-500 mb-4">개발자가 부여한 고정 점수(81~94점)에 의존합니다.</p>
+                <div id="limit1" class="hidden mt-4 pt-4 border-t border-stone-100 text-sm text-rose-600 font-semibold bg-rose-50 p-3 rounded-lg">
+                    분기 실적 발표나 부채비율 변동 등 기업의 실제 펀더멘털 변화가 실시간으로 반영되지 않아, 정보의 시의성이 심각하게 훼손됩니다.
+                </div>
+            </div>
+            <div class="bg-white rounded-2xl p-6 shadow-sm border border-stone-200 interactive-hover transition-all duration-300 cursor-pointer" onclick="document.getElementById('limit2').classList.toggle('hidden')">
+                <div class="text-3xl mb-3">📉</div>
+                <h3 class="text-lg font-bold text-stone-800 mb-2">모멘텀 노이즈 왜곡</h3>
+                <p class="text-sm text-stone-500 mb-4">당일 등락률만으로 가점/감점을 적용합니다.</p>
+                <div id="limit2" class="hidden mt-4 pt-4 border-t border-stone-100 text-sm text-rose-600 font-semibold bg-rose-50 p-3 rounded-lg">
+                    투매(Panic Sell)로 억울하게 급락한 우량주가 하위로 밀려나고, 테마성으로 일시 과열된 부실주가 최상위로 추천되는 치명적 오류가 발생합니다.
+                </div>
+            </div>
+            <div class="bg-white rounded-2xl p-6 shadow-sm border border-stone-200 interactive-hover transition-all duration-300 cursor-pointer" onclick="document.getElementById('limit3').classList.toggle('hidden')">
+                <div class="text-3xl mb-3">📊</div>
+                <h3 class="text-lg font-bold text-stone-800 mb-2">거래량 분석의 단편성</h3>
+                <p class="text-sm text-stone-500 mb-4">전일 대비 거래량의 단순 증감만 표출합니다.</p>
+                <div id="limit3" class="hidden mt-4 pt-4 border-t border-stone-100 text-sm text-rose-600 font-semibold bg-rose-50 p-3 rounded-lg">
+                    거래량 증가가 '상승 매집'인지 '하락 매물 출회(장대음봉)'인지 구분하지 못하여 잘못된 수급 신호를 제공할 위험이 큽니다.
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <section class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 bg-white rounded-3xl shadow-sm border border-stone-200 my-12">
+        <div class="mb-10 text-center">
+            <h2 class="text-3xl font-black text-stone-900 inline-block relative">
+                2. 5대 알고리즘 고도화 솔루션
+                <div class="absolute -bottom-2 left-0 w-full h-1 bg-indigo-500 rounded-full"></div>
+            </h2>
+            <p class="mt-4 text-stone-600 font-medium max-w-3xl mx-auto">
+                데이터 노이즈를 제거하고 투자자의 성향과 시장 상황을 반영하는 스마트 알고리즘의 동작 원리를 직접 테스트해 보십시오.
+            </p>
+        </div>
+
+        <div class="space-y-20">
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-12 items-center">
+                <div>
+                    <span class="px-3 py-1 bg-indigo-100 text-indigo-700 font-black rounded-full text-xs mb-3 inline-block">Pillar 1</span>
+                    <h3 class="text-2xl font-black text-stone-800 mb-4">다중 팩터 평가 모델 (Multi-Factor)</h3>
+                    <p class="text-stone-600 mb-4 leading-relaxed">
+                        정적 점수를 폐지하고 기술적 지표, 수급(Market), 재무(Financial), 리스크 요인을 실시간으로 종합하여 하나의 동적 점수를 산출합니다.
+                    </p>
+                    <div class="bg-stone-50 p-4 rounded-xl border border-stone-200 text-sm font-mono text-stone-700 mb-4">
+                        Score = (w1 × Tech) + (w2 × Market) + (w3 × Fin) - (w4 × Risk)
+                    </div>
+                    <button id="btn-update-radar" class="px-5 py-2 bg-indigo-600 text-white font-bold rounded-lg hover:bg-indigo-700 transition-colors">실시간 팩터 변동 시뮬레이션</button>
+                </div>
+                <div class="bg-stone-50 p-4 rounded-2xl">
+                    <div class="chart-container">
+                        <canvas id="radarChart"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-12 items-center">
+                <div class="order-2 lg:order-1 bg-stone-50 p-4 rounded-2xl">
+                    <div class="chart-container">
+                        <canvas id="maChart"></canvas>
+                    </div>
+                </div>
+                <div class="order-1 lg:order-2">
+                    <span class="px-3 py-1 bg-emerald-100 text-emerald-700 font-black rounded-full text-xs mb-3 inline-block">Pillar 2</span>
+                    <h3 class="text-2xl font-black text-stone-800 mb-4">이동평균선(MA) 추세 필터</h3>
+                    <p class="text-stone-600 mb-4 leading-relaxed">
+                        단순 당일 등락에 흔들리지 않도록 단기(5일) 및 중기(20일) 이동평균선 정배열 여부를 필터링 기준으로 적용하여 안정적인 우상향 종목을 선별합니다.
+                    </p>
+                    <ul class="space-y-3 mb-6">
+                        <li class="flex items-center gap-3">
+                            <span class="w-3 h-3 rounded-full bg-rose-500"></span>
+                            <span class="text-sm font-bold text-stone-700">정배열 (Price > MA5 > MA20): <span class="text-rose-600">+5점 가점</span></span>
+                        </li>
+                        <li class="flex items-center gap-3">
+                            <span class="w-3 h-3 rounded-full bg-stone-400"></span>
+                            <span class="text-sm font-bold text-stone-700">혼조세 (MA5 > Price > MA20): <span class="text-stone-500">0점</span></span>
+                        </li>
+                        <li class="flex items-center gap-3">
+                            <span class="w-3 h-3 rounded-full bg-sky-500"></span>
+                            <span class="text-sm font-bold text-stone-700">역배열 (Price < MA5 < MA20): <span class="text-sky-600">-5점 감점</span></span>
+                        </li>
+                    </ul>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-12 items-center">
+                <div>
+                    <span class="px-3 py-1 bg-rose-100 text-rose-700 font-black rounded-full text-xs mb-3 inline-block">Pillar 3</span>
+                    <h3 class="text-2xl font-black text-stone-800 mb-4">스마트 거래량 (OBV 반영)</h3>
+                    <p class="text-stone-600 mb-4 leading-relaxed">
+                        거래량의 단순 증가를 넘어, <strong>가격 상승을 동반한 유효 매집 거래량</strong>에만 가중치를 부여합니다. 급락하며 터진 매물 폭탄은 페널티를 적용합니다.
+                    </p>
+                    <div class="bg-stone-50 p-4 rounded-xl border border-stone-200 text-sm font-mono text-stone-700 mb-6">
+                        Vol Score = ln(당일 거래량) × Sign(당일 등락률)
+                    </div>
+                </div>
+                <div class="bg-stone-50 p-4 rounded-2xl">
+                    <div class="chart-container">
+                        <canvas id="volChart"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <div class="bg-stone-100 rounded-3xl p-8 border border-stone-200">
+                <div class="text-center mb-8">
+                    <span class="px-3 py-1 bg-orange-100 text-orange-700 font-black rounded-full text-xs mb-3 inline-block">Pillar 4 & 5</span>
+                    <h3 class="text-2xl font-black text-stone-800 mb-3">개인화(Personalization) 및 하락장 방어(Beta)</h3>
+                    <p class="text-stone-600 text-sm max-w-2xl mx-auto">
+                        사용자 투자 성향 버튼을 클릭하거나, 하단 슬라이더로 시장 지수 하락을 시뮬레이션 해보세요. 획일적인 추천이 아닌 맞춤형 동적 순위 재배열을 확인하실 수 있습니다.
+                    </p>
+                </div>
+
+                <div class="flex flex-wrap justify-center gap-3 mb-8">
+                    <button id="style-gen" class="tab-btn active px-6 py-2 rounded-full font-bold text-sm border border-stone-300 transition-colors">기본 팩터형</button>
+                    <button id="style-agg" class="tab-btn bg-white text-stone-600 px-6 py-2 rounded-full font-bold text-sm border border-stone-300 hover:bg-stone-200 transition-colors">공격형 (High Risk)</button>
+                    <button id="style-con" class="tab-btn bg-white text-stone-600 px-6 py-2 rounded-full font-bold text-sm border border-stone-300 hover:bg-stone-200 transition-colors">방어형 (Conservative)</button>
+                </div>
+
+                <div class="mb-8 max-w-md mx-auto bg-white p-5 rounded-2xl shadow-sm border border-stone-200">
+                    <label class="block text-sm font-black text-stone-700 mb-3 flex justify-between">
+                        <span>시장 전체 지수 흐름 시뮬레이터</span>
+                        <span id="market-status-text" class="text-rose-500">+1.5% (상승장)</span>
+                    </label>
+                    <input type="range" id="market-slider" min="-5" max="5" step="0.5" value="1.5" class="w-full accent-indigo-600">
+                    <p class="text-[10px] text-stone-400 mt-2 text-center">지수가 음수(하락장)가 되면 저베타/고배당 방어주에 베타 프로텍션 가점이 부여됩니다.</p>
+                </div>
+
+                <div class="bg-white rounded-2xl overflow-hidden border border-stone-200">
+                    <div id="dynamic-stock-list" class="divide-y divide-stone-100">
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <section class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 mb-12">
+        <div class="mb-8">
+            <h2 class="text-2xl font-black text-stone-900 border-l-4 border-emerald-500 pl-3">3. 공공데이터 API 매핑 명세</h2>
+            <p class="mt-2 text-stone-600 font-medium">금융위원회 주식시세정보 API의 고가치 원본 데이터가 고도화 알고리즘에 적용되는 구조입니다.</p>
+        </div>
+        <div class="bg-white rounded-2xl shadow-sm border border-stone-200 overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+                <thead class="bg-stone-50 text-xs font-bold text-stone-500 uppercase tracking-wider border-b border-stone-200">
+                    <tr>
+                        <th class="px-6 py-4">API 필드명</th>
+                        <th class="px-6 py-4">데이터 의미</th>
+                        <th class="px-6 py-4">알고리즘 연동 목적</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-stone-100 text-sm font-medium text-stone-700">
+                    <tr class="hover:bg-stone-50">
+                        <td class="px-6 py-4 font-mono text-indigo-600 font-bold">clpr</td>
+                        <td class="px-6 py-4">종가 (현재가)</td>
+                        <td class="px-6 py-4">기본 가격 표시 및 단기/중기 이동평균선(MA) 연산의 핵심 기초값</td>
+                    </tr>
+                    <tr class="hover:bg-stone-50">
+                        <td class="px-6 py-4 font-mono text-indigo-600 font-bold">fltRt</td>
+                        <td class="px-6 py-4">등락률</td>
+                        <td class="px-6 py-4">당일 모멘텀 팩터 가중치 산정 및 OBV 부호(Sign) 판별</td>
+                    </tr>
+                    <tr class="hover:bg-stone-50">
+                        <td class="px-6 py-4 font-mono text-indigo-600 font-bold">trqu</td>
+                        <td class="px-6 py-4">누적 거래량</td>
+                        <td class="px-6 py-4">스마트 거래량 점수(Volume Score) 산출 및 유동성 필터링</td>
+                    </tr>
+                    <tr class="hover:bg-stone-50">
+                        <td class="px-6 py-4 font-mono text-indigo-600 font-bold">mrktTotAmt</td>
+                        <td class="px-6 py-4">시가총액</td>
+                        <td class="px-6 py-4">대형주/중소형주 분류 및 방어형(Conservative) 성향 투자자 리스크 평가 필터</td>
+                    </tr>
+                    <tr class="hover:bg-stone-50">
+                        <td class="px-6 py-4 font-mono text-indigo-600 font-bold">hipr / lopr</td>
+                        <td class="px-6 py-4">당일 고가 / 저가</td>
+                        <td class="px-6 py-4">당일 주가 변동폭(Volatility) 연산 및 공격형(Aggressive) 돌파 매매 가점 지표</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <footer class="bg-stone-900 text-stone-400 py-8 text-center text-sm">
+        <p class="font-bold tracking-widest uppercase mb-2">NextGen Algo Recommendation Architecture</p>
+        <p>본 페이지는 공공데이터 기반 종목 추천 시스템의 로직을 시각화한 인터랙티브 분석 리포트입니다.</p>
+    </footer>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            Chart.defaults.font.family = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
+            Chart.defaults.color = '#78716c';
+
+            const radarCtx = document.getElementById('radarChart').getContext('2d');
+            let radarChart = new Chart(radarCtx, {
+                type: 'radar',
+                data: {
+                    labels: ['Technical (추세)', 'Market (수급)', 'Financial (재무)', 'Risk (안정성)'],
+                    datasets: [{
+                        label: '다중 팩터 스코어',
+                        data: [75, 60, 85, 90],
+                        backgroundColor: 'rgba(79, 70, 229, 0.2)',
+                        borderColor: 'rgba(79, 70, 229, 1)',
+                        pointBackgroundColor: 'rgba(79, 70, 229, 1)',
+                        borderWidth: 2,
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        r: { min: 0, max: 100, ticks: { display: false } }
+                    },
+                    plugins: { legend: { display: false } }
+                }
+            });
+
+            document.getElementById('btn-update-radar').addEventListener('click', () => {
+                radarChart.data.datasets[0].data = [
+                    Math.floor(Math.random() * 40) + 60,
+                    Math.floor(Math.random() * 50) + 50,
+                    Math.floor(Math.random() * 30) + 70,
+                    Math.floor(Math.random() * 40) + 60
+                ];
+                radarChart.update();
+            });
+
+            const labelsMA = Array.from({length: 20}, (_, i) => `D-${19-i}`);
+            const priceData = [50, 52, 51, 54, 58, 62, 60, 65, 70, 75, 74, 78, 82, 85, 84, 88, 92, 95, 98, 100];
+            const ma5Data = [null, null, null, null, 53, 55.4, 57, 59.8, 63, 66.4, 68.8, 72.4, 75.8, 78.8, 80.6, 83.4, 86.2, 89.4, 91.4, 93.4];
+            const ma20Data = Array(19).fill(null).concat([72.45]);
+
+            const maCtx = document.getElementById('maChart').getContext('2d');
+            new Chart(maCtx, {
+                type: 'line',
+                data: {
+                    labels: labelsMA,
+                    datasets: [
+                        { label: '현재가 (Price)', data: priceData, borderColor: '#1c1917', borderWidth: 3, tension: 0.3, pointRadius: 0 },
+                        { label: 'MA5 (단기)', data: ma5Data, borderColor: '#f43f5e', borderDash: [5, 5], borderWidth: 2, tension: 0.3, pointRadius: 0 },
+                        { label: 'MA20 (중기)', data: Array(20).fill(72.45), borderColor: '#0ea5e9', borderDash: [2, 2], borderWidth: 2, pointRadius: 0 }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: { mode: 'index', intersect: false },
+                    plugins: { tooltip: { enabled: true } },
+                    scales: { y: { display: true }, x: { display: false } }
+                }
+            });
+
+            const volLabels = ['D-9', 'D-8', 'D-7', 'D-6', 'D-5', 'D-4', 'D-3', 'D-2', 'D-1', 'Today'];
+            const priceChanges = [1, -2, 3, 5, -1, -4, 2, 6, 1, 8];
+            const volData = [100, 120, 150, 250, 110, 300, 140, 280, 130, 400];
+            const bgColors = priceChanges.map(change => change > 0 ? 'rgba(244, 63, 94, 0.8)' : 'rgba(14, 165, 233, 0.8)');
+
+            const volCtx = document.getElementById('volChart').getContext('2d');
+            new Chart(volCtx, {
+                type: 'bar',
+                data: {
+                    labels: volLabels,
+                    datasets: [{
+                        label: '거래량 (Red=상승매집, Blue=하락매도)',
+                        data: volData,
+                        backgroundColor: bgColors,
+                        borderRadius: 4
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: { y: { display: false } }
+                }
+            });
+
+            const mockPortfolio = [
+                { id: 'A', name: '하이퍼 성장테크', beta: 1.8, div: 0, vol: 150, base: 70 },
+                { id: 'B', name: '안정 배당금융', beta: 0.6, div: 5.5, vol: 50, base: 75 },
+                { id: 'C', name: '시장 주도대형주', beta: 1.0, div: 2.0, vol: 100, base: 80 },
+                { id: 'D', name: '과매도 가치주', beta: 0.8, div: 3.5, vol: 70, base: 65 }
+            ];
+
+            let currentState = { style: 'general', marketTrend: 1.5 };
+
+            const listContainer = document.getElementById('dynamic-stock-list');
+            const slider = document.getElementById('market-slider');
+            const sliderText = document.getElementById('market-status-text');
+
+            const btns = [document.getElementById('style-gen'), document.getElementById('style-agg'), document.getElementById('style-con')];
+            const styles = ['general', 'aggressive', 'conservative'];
+
+            btns.forEach((btn, idx) => {
+                btn.addEventListener('click', () => {
+                    btns.forEach(b => { b.classList.remove('active', 'bg-stone-900', 'text-white'); b.classList.add('bg-white', 'text-stone-600'); });
+                    btn.classList.add('active', 'bg-stone-900', 'text-white');
+                    btn.classList.remove('bg-white', 'text-stone-600');
+                    currentState.style = styles[idx];
+                    renderList();
+                });
+            });
+
+            slider.addEventListener('input', (e) => {
+                const val = parseFloat(e.target.value);
+                currentState.marketTrend = val;
+                sliderText.textContent = `${val > 0 ? '+' : ''}${val.toFixed(1)}% (${val > 0 ? '상승장' : '하락장'})`;
+                sliderText.className = val > 0 ? 'text-rose-500' : 'text-sky-500';
+                renderList();
+            });
+
+            function renderList() {
+                const isBear = currentState.marketTrend < 0;
+                
+                const scored = mockPortfolio.map(stock => {
+                    let score = stock.base;
+                    
+                    if (currentState.style === 'aggressive') {
+                        score += (stock.beta * 5) + (stock.vol * 0.1);
+                    } else if (currentState.style === 'conservative') {
+                        score += (stock.div * 3) - (stock.beta * 5);
+                    }
+
+                    if (isBear && stock.beta < 1.0) {
+                        score += 15; // Beta Protection 가점
+                    }
+
+                    return { ...stock, finalScore: Math.round(score) };
+                });
+
+                scored.sort((a, b) => b.finalScore - a.finalScore);
+
+                listContainer.innerHTML = scored.map((stock, i) => `
+                    <div class="p-4 flex items-center justify-between transition-all duration-300">
+                        <div class="flex items-center gap-4">
+                            <div class="w-8 h-8 rounded-full flex items-center justify-center font-black text-sm ${i===0 ? 'bg-rose-100 text-rose-600' : 'bg-stone-100 text-stone-500'}">${i+1}</div>
+                            <div>
+                                <div class="font-bold text-stone-800">${stock.name}</div>
+                                <div class="text-[10px] text-stone-500 flex gap-2 mt-1">
+                                    <span class="bg-stone-100 px-1 rounded">Beta: ${stock.beta.toFixed(1)}</span>
+                                    <span class="bg-stone-100 px-1 rounded">배당: ${stock.div.toFixed(1)}%</span>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="text-right">
+                            <div class="text-lg font-black text-indigo-600">${stock.finalScore}점</div>
+                            ${isBear && stock.beta < 1.0 ? '<span class="text-[9px] font-bold text-emerald-500 bg-emerald-50 px-1 rounded border border-emerald-100">🛡️ 베타 방어 적용</span>' : ''}
+                        </div>
+                    </div>
+                `).join('');
+            }
+
+            renderList();
+        });
+    </script>
+</body>
+</html>
