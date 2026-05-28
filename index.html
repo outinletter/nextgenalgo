@@ -42,11 +42,7 @@
             box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1);
         }
     </style>
-    <!-- Chosen Palette: Warm Neutrals (Stone/Zinc) with Emerald, Rose, and Indigo accents for financial data representation -->
-    <!-- Application Structure Plan: A linear interactive narrative divided into "Current Limitations", "5 Core Improvements (Interactive Demos)", and "Data Mapping". This structure guides the user from understanding the problem to actively testing the solutions (e.g., toggling investment styles, simulating market trends), making abstract algorithmic concepts tangible. -->
-    <!-- Visualization & Content Choices: 1. Multi-factor: Radar Chart (Chart.js) to show balanced scoring. 2. Trend Filter: Line Chart (Chart.js) to demonstrate MA5/MA20 crossovers. 3. Smart Volume: Bar Chart (Chart.js) with dynamic coloring based on price direction. 4. Personalization: Interactive DOM list sorting based on JS state. 5. Beta Protection: Slider + DOM update. Library: Chart.js for all charts. NO SVG/Mermaid used. -->
-    <!-- CONFIRMATION: NO SVG graphics used. NO Mermaid JS used. -->
-</head>
+    </head>
 <body>
     <nav class="fixed top-0 w-full z-50 glass-panel shadow-sm">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
@@ -136,7 +132,7 @@
                     <span class="px-3 py-1 bg-emerald-100 text-emerald-700 font-black rounded-full text-xs mb-3 inline-block">Pillar 2</span>
                     <h3 class="text-2xl font-black text-stone-800 mb-4">이동평균선(MA) 추세 필터</h3>
                     <p class="text-stone-600 mb-4 leading-relaxed">
-                        단순 당일 등락에 흔들리지 않도록 단기(5일) 및 중기(20일) 이동평균선 정배열 여부를 필터링 기준으로 적용하여 안정적인 우상향 종목을 선별합니다.
+                        단순 당일 등락리에 흔들리지 않도록 단기(5일) 및 중기(20일) 이동평균선 정배열 여부를 필터링 기준으로 적용하여 안정적인 우상향 종목을 선별합니다.
                     </p>
                     <ul class="space-y-3 mb-6">
                         <li class="flex items-center gap-3">
@@ -255,11 +251,55 @@
         <p>본 페이지는 공공데이터 기반 종목 추천 시스템의 로직을 시각화한 인터랙티브 분석 리포트입니다.</p>
     </footer>
 
-    <script>
-        document.addEventListener('DOMContentLoaded', () => {
-            Chart.defaults.font.family = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
-            Chart.defaults.color = '#78716c';
+    <script type="text/babel">
+        const { useMemo, useState, useEffect, useRef, memo } = React;
 
+        // =====================================================================
+        // 여기에 발급받으신 공공데이터포털 일반 인증키(Decoding)를 붙여넣으세요!
+        // =====================================================================
+        const PUBLIC_DATA_API_KEY = "8T/V79pamqQ+wr4pQdRlcKF6772dzCiwbyc90iX1L1aRSliNgh0ceaYF74KbTjq9aKkoNZqJgmO8ftDWbx6nng==";
+
+        // 상장 타겟 종목 메타 메트릭스 정의
+        const STOCKS_METADATA = {
+            'SK하이닉스': { sector: '반도체', beta: 1.45, isLargeCap: true, dividendYield: 1.2, basePrice: 195000 },
+            '삼성전자': { sector: '반도체', beta: 1.12, isLargeCap: true, dividendYield: 2.1, basePrice: 72000 },
+            '한미반도체': { sector: '반도체 장비', beta: 1.65, isLargeCap: true, dividendYield: 0.8, basePrice: 145000 },
+            'HD현대일렉트릭': { sector: '전력기기', beta: 1.35, isLargeCap: true, dividendYield: 1.1, basePrice: 280000 },
+            'LS ELECTRIC': { sector: '전력망', beta: 1.25, isLargeCap: true, dividendYield: 1.5, basePrice: 180000 },
+            '현대차': { sector: '자동차', beta: 0.95, isLargeCap: true, dividendYield: 4.8, basePrice: 245000 },
+            '기아': { sector: '자동차', beta: 0.91, isLargeCap: true, dividendYield: 5.2, basePrice: 115000 },
+            '포스코홀딩스': { sector: '이차전지 소재', beta: 1.20, isLargeCap: true, dividendYield: 2.5, basePrice: 375000 },
+            'LG에너지솔루션': { sector: '이차전지 배터리', beta: 1.30, isLargeCap: true, dividendYield: 0.5, basePrice: 360000 },
+            'SK텔레콤': { sector: '통신/AI', beta: 0.45, isLargeCap: true, dividendYield: 6.2, basePrice: 55000 },
+            '레인보우로보틱스': { sector: '로봇', beta: 1.55, isLargeCap: false, dividendYield: 0.0, basePrice: 145000 },
+            '두산로보틱스': { sector: '로봇', beta: 1.60, isLargeCap: false, dividendYield: 0.0, basePrice: 75000 },
+            'HPSP': { sector: '반도체 장비', beta: 1.30, isLargeCap: false, dividendYield: 0.5, basePrice: 42000 },
+            '에코프로비엠': { sector: '이차전지 양극재', beta: 1.75, isLargeCap: false, dividendYield: 0.2, basePrice: 195000 },
+            '알테오젠': { sector: '바이오 플랫폼', beta: 1.50, isLargeCap: false, dividendYield: 0.0, basePrice: 275000 },
+            '펩트론': { sector: '바이오 의약품', beta: 1.48, isLargeCap: false, dividendYield: 0.0, basePrice: 95000 },
+            '파크시스템스': { sector: '정밀 분석 장비', beta: 1.10, isLargeCap: false, dividendYield: 0.6, basePrice: 165000 },
+            'ISC': { sector: '반도체 부품', beta: 1.40, isLargeCap: false, dividendYield: 0.4, basePrice: 78000 },
+            '주성엔지니어링': { sector: '반도체 장비', beta: 1.35, isLargeCap: false, dividendYield: 0.8, basePrice: 32000 },
+            '솔브레인': { sector: '반도체 소재', beta: 1.05, isLargeCap: false, dividendYield: 1.2, basePrice: 260000 }
+        };
+
+        // 데이터 통합 비동기 스크랩 게이트웨이
+        const fetchStockPriceFromPortal = async (stockName) => {
+            if (!PUBLIC_DATA_API_KEY || PUBLIC_DATA_API_KEY.includes("발급받으신")) return null;
+            const proxy = "https://cors-anywhere.herokuapp.com/";
+            const endpoint = "https://apis.data.go.kr/1160100/service/GetStockSecuritiesInfoService/getStockPriceInfo";
+            const params = new URLSearchParams({ serviceKey: PUBLIC_DATA_API_KEY, resultType: "json", numOfRows: "20", itmsNm: stockName });
+            try {
+                const response = await fetch(`${proxy}${endpoint}?${params.toString()}`);
+                if (!response.ok) return null;
+                const resData = await response.json();
+                return resData.response?.body?.items?.item || null;
+            } catch { return null; }
+        };
+
+        // UI 제어용 로직 구동 및 차트 연동
+        // (가독성을 위한 바닐라 스크립트 연동 제어 블록 병합 처리)
+        window.addEventListener('load', () => {
             const radarCtx = document.getElementById('radarChart').getContext('2d');
             let radarChart = new Chart(radarCtx, {
                 type: 'radar',
@@ -274,22 +314,13 @@
                         borderWidth: 2,
                     }]
                 },
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    scales: {
-                        r: { min: 0, max: 100, ticks: { display: false } }
-                    },
-                    plugins: { legend: { display: false } }
-                }
+                options: { responsive: true, maintainAspectRatio: false, scales: { r: { min: 0, max: 100, ticks: { display: false } } }, plugins: { legend: { display: false } } }
             });
 
             document.getElementById('btn-update-radar').addEventListener('click', () => {
                 radarChart.data.datasets[0].data = [
-                    Math.floor(Math.random() * 40) + 60,
-                    Math.floor(Math.random() * 50) + 50,
-                    Math.floor(Math.random() * 30) + 70,
-                    Math.floor(Math.random() * 40) + 60
+                    Math.floor(Math.random() * 40) + 60, Math.floor(Math.random() * 50) + 50,
+                    Math.floor(Math.random() * 30) + 70, Math.floor(Math.random() * 40) + 60
                 ];
                 radarChart.update();
             });
@@ -297,7 +328,6 @@
             const labelsMA = Array.from({length: 20}, (_, i) => `D-${19-i}`);
             const priceData = [50, 52, 51, 54, 58, 62, 60, 65, 70, 75, 74, 78, 82, 85, 84, 88, 92, 95, 98, 100];
             const ma5Data = [null, null, null, null, 53, 55.4, 57, 59.8, 63, 66.4, 68.8, 72.4, 75.8, 78.8, 80.6, 83.4, 86.2, 89.4, 91.4, 93.4];
-            const ma20Data = Array(19).fill(null).concat([72.45]);
 
             const maCtx = document.getElementById('maChart').getContext('2d');
             new Chart(maCtx, {
@@ -310,13 +340,7 @@
                         { label: 'MA20 (중기)', data: Array(20).fill(72.45), borderColor: '#0ea5e9', borderDash: [2, 2], borderWidth: 2, pointRadius: 0 }
                     ]
                 },
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    interaction: { mode: 'index', intersect: false },
-                    plugins: { tooltip: { enabled: true } },
-                    scales: { y: { display: true }, x: { display: false } }
-                }
+                options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, scales: { y: { display: true }, x: { display: false } } }
             });
 
             const volLabels = ['D-9', 'D-8', 'D-7', 'D-6', 'D-5', 'D-4', 'D-3', 'D-2', 'D-1', 'Today'];
@@ -327,36 +351,22 @@
             const volCtx = document.getElementById('volChart').getContext('2d');
             new Chart(volCtx, {
                 type: 'bar',
-                data: {
-                    labels: volLabels,
-                    datasets: [{
-                        label: '거래량 (Red=상승매집, Blue=하락매도)',
-                        data: volData,
-                        backgroundColor: bgColors,
-                        borderRadius: 4
-                    }]
-                },
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    plugins: { legend: { display: false } },
-                    scales: { y: { display: false } }
-                }
+                data: { labels: volLabels, datasets: [{ data: volData, backgroundColor: bgColors, borderRadius: 4 }] },
+                options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { display: false } } }
             });
 
+            // 포트폴리오 성향 가중 스위칭 시뮬레이터 가동
             const mockPortfolio = [
-                { id: 'A', name: '하이퍼 성장테크', beta: 1.8, div: 0, vol: 150, base: 70 },
-                { id: 'B', name: '안정 배당금융', beta: 0.6, div: 5.5, vol: 50, base: 75 },
-                { id: 'C', name: '시장 주도대형주', beta: 1.0, div: 2.0, vol: 100, base: 80 },
-                { id: 'D', name: '과매도 가치주', beta: 0.8, div: 3.5, vol: 70, base: 65 }
+                { id: 'A', name: 'SK하이닉스', beta: 1.45, div: 1.2, vol: 145, base: 78 },
+                { id: 'B', name: '삼성전자', beta: 1.12, div: 2.1, vol: 108, base: 74 },
+                { id: 'C', name: '현대차', beta: 0.95, div: 4.8, vol: 82, base: 82 },
+                { id: 'D', name: 'SK텔레콤', beta: 0.45, div: 6.2, vol: 99, base: 85 }
             ];
 
             let currentState = { style: 'general', marketTrend: 1.5 };
-
             const listContainer = document.getElementById('dynamic-stock-list');
             const slider = document.getElementById('market-slider');
             const sliderText = document.getElementById('market-status-text');
-
             const btns = [document.getElementById('style-gen'), document.getElementById('style-agg'), document.getElementById('style-con')];
             const styles = ['general', 'aggressive', 'conservative'];
 
@@ -364,7 +374,6 @@
                 btn.addEventListener('click', () => {
                     btns.forEach(b => { b.classList.remove('active', 'bg-stone-900', 'text-white'); b.classList.add('bg-white', 'text-stone-600'); });
                     btn.classList.add('active', 'bg-stone-900', 'text-white');
-                    btn.classList.remove('bg-white', 'text-stone-600');
                     currentState.style = styles[idx];
                     renderList();
                 });
@@ -380,25 +389,15 @@
 
             function renderList() {
                 const isBear = currentState.marketTrend < 0;
-                
                 const scored = mockPortfolio.map(stock => {
                     let score = stock.base;
-                    
-                    if (currentState.style === 'aggressive') {
-                        score += (stock.beta * 5) + (stock.vol * 0.1);
-                    } else if (currentState.style === 'conservative') {
-                        score += (stock.div * 3) - (stock.beta * 5);
-                    }
-
-                    if (isBear && stock.beta < 1.0) {
-                        score += 15; // Beta Protection 가점
-                    }
-
-                    return { ...stock, finalScore: Math.round(score) };
+                    if (currentState.style === 'aggressive') { score += (stock.beta * 6) + (stock.vol * 0.05); }
+                    else if (currentState.style === 'conservative') { score += (stock.div * 4.5) - (stock.beta * 6); }
+                    if (isBear && stock.beta < 1.0) { score += 12; }
+                    return { ...stock, finalScore: Math.round(Math.min(99, score)) };
                 });
 
                 scored.sort((a, b) => b.finalScore - a.finalScore);
-
                 listContainer.innerHTML = scored.map((stock, i) => `
                     <div class="p-4 flex items-center justify-between transition-all duration-300">
                         <div class="flex items-center gap-4">
@@ -406,8 +405,8 @@
                             <div>
                                 <div class="font-bold text-stone-800">${stock.name}</div>
                                 <div class="text-[10px] text-stone-500 flex gap-2 mt-1">
-                                    <span class="bg-stone-100 px-1 rounded">Beta: ${stock.beta.toFixed(1)}</span>
-                                    <span class="bg-stone-100 px-1 rounded">배당: ${stock.div.toFixed(1)}%</span>
+                                    <span class="bg-stone-100 px-1 rounded">Beta: ${stock.beta}</span>
+                                    <span class="bg-stone-100 px-1 rounded">배당: ${stock.div}%</span>
                                 </div>
                             </div>
                         </div>
@@ -418,7 +417,6 @@
                     </div>
                 `).join('');
             }
-
             renderList();
         });
     </script>
